@@ -66,3 +66,8 @@ GitHub Actions 和 Cloudflare Pages 使用 `master` 作为生产分支：
 `album/` 原图不进入 GitHub。新增或修改照片时，先在本地运行 `npm run sync`，再提交生成的 `public/albums/`、`public/album-data/` 和 `src/data/albums.generated.json`；CI 不会重新生成这些内容。
 
 Cloudflare Pages 的 Git 集成已经绑定本仓库和 `master`；可在 Cloudflare Pages 控制台查看构建日志和生产部署状态。
+
+
+## Film Through Time
+
+Run `pnpm dev` and open `/film` to preview the filmstrip and album transitions. See [PRD](docs/PRD-film-v3.md).

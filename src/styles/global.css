@@ -369,3 +369,10 @@ button:focus-visible,
   border: 1px solid rgba(11, 11, 10, 0.1);
   box-shadow: 0 1px 3px rgba(11, 11, 10, 0.08);
 }
+
+@theme {
+ --roll-orange: #ff541e;
+ --roll-paper: #eee9dc;
+ --roll-red: #f43720;
+ --roll-ink: #191511;
+}
