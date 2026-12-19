@@ -28,7 +28,7 @@ const rolls:{word?:string,color?:string,slug:string,title:string,frames:string[]
 const canvas=root.querySelector('canvas')!, ctx=canvas.getContext('2d')!
 const dialog=root.querySelector<HTMLDialogElement>('#archive')!
 const bio=root.querySelector<HTMLDialogElement>('#bio')!
-get('#about').onclick=()=>bio.showModal()
+get('#about').onclick=()=>{if(!pointer)bio.showModal()}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const state={pos:0,zoom:0}
 let origin=0, target=0, selected=0, detail=false, fit=false, w=0,h=0,hover=-99
@@ -42,7 +42,7 @@ function photo(src:string){
   im.onload=()=>{if(!gsap.isTweening(state))schedule()}
   im.src=src
   cache.set(src,im)
-  if(cache.size>18)cache.delete(cache.keys().next().value!)
+  if(cache.size>Math.max(18,slots()*4))cache.delete(cache.keys().next().value!)
  }
  return im
 }
@@ -57,16 +57,23 @@ function label(i:number){
 }
 function album(i:number){return rolls[wrap(i,rolls.length)]}
 function width(){return w<700?w*.74:Math.min(w*.33,h*.65)}
+// 整卷以中央照片为轴，两端至少覆盖到视口边缘。
+function slots(){return 2*Math.max(2,Math.ceil((w/width()-1)/2))+1}
+const paper=getComputedStyle(root).getPropertyValue('--roll-paper').trim()
+const colors=rolls.map((a,i)=>gsap.utils.interpolate(a.color||paper,album(i+1).color||paper))
 const ink=getComputedStyle(root).color
 const captions=[get('#poster'),get('footer div'),get('#counter')]
 let shown='', opacity=''
 function warm(i:number){
  const frames=album(i).frames
- for(const k of [0,-1,1,-2,2])photo(frames[wrap(k,frames.length)])
+ const radius=(slots()-1)/2
+ for(let k=-radius;k<=radius;k++)photo(frames[wrap(k,frames.length)])
 }
 // 在同一条曲线上移动片格。展开时同步消除曲率并把选中帧移到中心。
 function draw(){
  const z=state.zoom, base=Math.round(state.pos), a=album(base), mobile=w<700
+ const lower=Math.floor(state.pos)
+ root.style.backgroundColor=colors[wrap(lower,rolls.length)](state.pos-lower)
  // 透明度跟随实际位置，反向滚动时不排队播放旧标题。
  const fade=String(Math.max(0,1-2*Math.abs(state.pos-base))**1.4)
  if(opacity!==fade){
@@ -96,15 +103,15 @@ function draw(){
   }
   return
  }
- const count=Math.ceil(w/pitch/2)+2
+ const count=slots()
  for(let k=-count;k<=count;k++){
 
-  const left=w/2+(k-origin-.5)*mix(pitch,w)+(origin-(state.pos-base)*5)*pitch*(1-z)
+  const left=w/2+(k-origin-.5)*mix(pitch,w)+(origin-(state.pos-base)*count)*pitch*(1-z)
   const right=left+mix(pitch,w)
   if(right<=0||left>=w)continue
-  // 每卷展示五格，跨越中点时保持相邻影集的画面连续。
-  const offset=Math.floor((k+2)/5), reel=album(base+offset)
-  const src=reel.frames[wrap(k-offset*5,reel.frames.length)], im=photo(src)
+  // 按整卷格数分组，跨越中点时保持相邻影集的画面连续。
+  const offset=Math.floor((k+(count-1)/2)/count), reel=album(base+offset)
+  const src=reel.frames[wrap(k-offset*count,reel.frames.length)], im=photo(src)
   const iw=im.naturalWidth,ih=im.naturalHeight
   const bw=mix(pitch*.966,w),bh=mix(d,h)
   const scale=(fit?Math.min:Math.max)(bw/iw,bh/ih)
@@ -135,7 +142,7 @@ function draw(){
    const x=left+pitch*.08,u=x/w
    ctx.fillStyle='#f6ba60'
    ctx.font='bold 10px monospace'
-   ctx.fillText(pad(wrap(k-offset*5,reel.frames.length)+1)+' A',x,h*((mobile?.52:.524)-(mobile?.052:.088)*Math.sin((u-.42)*4.75))+d*(1-.26*(2*u-1)**2)/2+11)
+   ctx.fillText(pad(wrap(k-offset*count,reel.frames.length)+1)+' A',x,h*((mobile?.52:.524)-(mobile?.052:.088)*Math.sin((u-.42)*4.75))+d*(1-.26*(2*u-1)**2)/2+11)
   }
  }
 }
@@ -145,6 +152,7 @@ function resize(){
  draw()
 }
 function move(delta:number){
+ if(pointer)return
  if(detail){
   if(state.zoom===1){selected=wrap(selected+delta,album(target).frames.length);draw()}
   return
@@ -152,14 +160,17 @@ function move(delta:number){
  if(state.zoom)return
  const next=target+delta
  if(Math.abs(next-state.pos)>2)return
+ settle(next,delta,false)
+}
+function settle(next:number,delta:number,dragged:boolean){
  target=next
  hover=-99
  warm(target)
- root.style.backgroundColor=album(target).color||'var(--roll-paper)'
- gsap.to(state,{pos:target,duration:reduced.matches?0:.72,ease:'power1.inOut',overwrite:true,onUpdate:draw,onComplete(){warm(target+delta)}})
+ const duration=dragged?.18+.48*Math.min(1,Math.abs(target-state.pos)):.72
+ gsap.to(state,{pos:target,duration:reduced.matches?0:duration,ease:dragged?'power1.out':'power1.inOut',overwrite:true,onUpdate:draw,onComplete(){warm(target+delta)}})
 }
 function openFrame(k:number){
- if(state.zoom||detail||gsap.isTweening(state)||k===-99)return
+ if(pointer||state.zoom||detail||gsap.isTweening(state)||k===-99)return
  gsap.killTweensOf(state)
  state.pos=target=Math.round(state.pos)
  origin=selected=k
@@ -186,7 +197,7 @@ get('#fit').onclick=()=>{fit=!fit;get('#fit').textContent=fit?'铺满屏幕':'�
 get('#enter').onclick=()=>openFrame(0)
 get('#prev').onclick=()=>move(-1)
 get('#next').onclick=()=>move(1)
-get('#list').onclick=()=>dialog.showModal()
+get('#list').onclick=()=>{if(!pointer)dialog.showModal()}
 rolls.forEach((a,i)=>{
  const b=document.createElement('button')
  b.textContent=pad(i+1)+'　'+a.title
@@ -194,10 +205,11 @@ rolls.forEach((a,i)=>{
   dialog.close()
   gsap.killTweensOf(state)
   warm(i)
-  root.style.backgroundColor=a.color||'var(--roll-paper)'
+  const previous=root.style.backgroundColor
   state.pos=target=i
   hover=-99
   draw()
+  if(!reduced.matches)root.animate([{backgroundColor:previous},{backgroundColor:root.style.backgroundColor}],{duration:400})
   for(const el of [...captions,canvas]){
    el.getAnimations().forEach(anim=>anim.cancel())
    if(!reduced.matches)el.animate([{opacity:0},{opacity:1}],{duration:400,easing:'ease-out'})
@@ -217,21 +229,61 @@ function hit(x:number,y:number){
  const cy=h*((w<700?.52:.524)-(w<700?.052:.088)*Math.sin((u-.42)*4.75))
  return Math.abs(x-w/2-k*pitch)<pitch*.483&&Math.abs(y-cy)<d*.5*(1-.26*(2*u-1)**2)?k:-99
 }
-let start=0,sy=0
-canvas.onpointerdown=e=>{start=e.clientX;sy=e.clientY;canvas.setPointerCapture(e.pointerId)}
-canvas.onpointerup=e=>{
- const dx=start-e.clientX,dy=sy-e.clientY
+let pointer:{id:number,x:number,y:number,start:number,axis:''|'x'|'y'}|undefined
+canvas.onpointerdown=e=>{
+ if(pointer||!e.isPrimary||e.button!==0||state.zoom!==(detail?1:0))return
+ canvas.setPointerCapture(e.pointerId)
+ pointer={id:e.pointerId,x:e.clientX,y:e.clientY,start:state.pos,axis:''}
+}
+function track(e:PointerEvent){
+ const p=pointer
+ if(!p||p.id!==e.pointerId||detail)return
+ const dx=p.x-e.clientX,dy=p.y-e.clientY
+ if(!p.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=5){
+  p.axis=Math.abs(dx)>Math.abs(dy)?'x':'y'
+  if(p.axis==='x'){
+   // 允许接住尚未停稳的胶卷，从当前画面继续拖动。
+   gsap.killTweensOf(state,'pos')
+   p.start=state.pos
+   hover=-99
+   canvas.style.cursor='grabbing'
+  }
+ }
+ if(p.axis==='x'&&!reduced.matches){
+  state.pos=p.start+dx/(width()*slots())
+  schedule()
+ }
+}
+function finish(e:PointerEvent){
+ const p=pointer
+ if(!p||p.id!==e.pointerId)return
+ const canceled=e.type!=='pointerup'
+ if(!canceled)track(e)
+ pointer=undefined
+ canvas.style.cursor=''
+ const dx=p.x-e.clientX,dy=p.y-e.clientY
+ if(p.axis==='x'){
+  const dir=!canceled&&Math.abs(dx)>=Math.min(60,w*.1)?Math.sign(dx):0
+  const home=Math.round(p.start)
+  settle(home+dir,dir,true)
+  return
+ }
+ if(canceled)return
  if(Math.max(Math.abs(dx),Math.abs(dy))>30)move(Math.sign(Math.abs(dx)>Math.abs(dy)?dx:dy))
  else if(detail)move(e.clientX<w/2?-1:1)
- else openFrame(hit(e.clientX,e.clientY))
+ else if(!p.axis)openFrame(hit(e.clientX,e.clientY))
 }
-canvas.onpointermove=e=>{if(!detail&&e.pointerType==='mouse'&&state.pos===target){
- const k=hit(e.clientX,e.clientY)
- if(k!==hover){hover=k;schedule()}
-}}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish
+canvas.onpointermove=e=>{
+ if(pointer){track(e);return}
+ if(!detail&&e.pointerType==='mouse'&&state.pos===target){
+  const k=hit(e.clientX,e.clientY)
+  if(k!==hover){hover=k;schedule()}
+ }
+}
 canvas.onpointerleave=()=>{hover=-99;schedule()}
 function key(e:KeyboardEvent){
- if(dialog.open||bio.open)return
+ if(pointer||dialog.open||bio.open)return
  if(e.key==='Escape')back()
  if(e.key==='ArrowRight'||e.key==='ArrowDown')move(1)
  if(e.key==='ArrowLeft'||e.key==='ArrowUp')move(-1)
@@ -246,7 +298,7 @@ warm(-1)
 </script>
 </body></html>
 <style>
-#film{position:fixed;inset:0;color:var(--roll-ink);font-family:Arial,sans-serif;transition:background-color .72s ease-in-out;isolation:isolate}
+#film{position:fixed;inset:0;color:var(--roll-ink);font-family:Arial,sans-serif;isolation:isolate}
 header,footer,nav{position:absolute;left:3%;right:3%;display:flex;align-items:center;justify-content:space-between;z-index:2}
 header,nav{top:3%}strong{font-size:clamp(24px,3vw,48px);font-weight:900}
 #poster{position:absolute;top:11%;width:100%;height:32%;fill:currentColor;stroke:currentColor;stroke-width:16px;font:900 350px 'Arial Black',Impact,sans-serif}
