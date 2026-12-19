@@ -3,17 +3,18 @@ import data from '../data/albums.generated.json'
 import '../styles/global.css'
 import config from '../../albums.config.json'
 const albums = Array.isArray(data) ? data : Object.values(data).find(Array.isArray)
-const rolls = albums.map(a => ({
+const rolls = albums.filter(a => a.photos.length).map(a => ({
   ...config.film[a.slug as keyof typeof config.film], title:a.title, slug:a.slug, frames:a.photos.map(p=>p.src)
 }))
+const start = Math.max(0, rolls.findIndex(a => a.slug === config.site.defaultAlbum))
 ---
 <!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>HAN — Film Through Time</title></head>
 <body>
-<main id="film" data-rolls={JSON.stringify(rolls)}>
+<main id="film" data-start={start} style={{backgroundColor: rolls[start]?.color}} data-rolls={JSON.stringify(rolls)}>
 <header><button id="about">HAN　关于</button><code id="counter"></code><button id="list">全部影集</button></header>
-<svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">{rolls[0]?.word || 'HAN'}</text></svg>
+<svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">{rolls[start]?.word || 'HAN'}</text></svg>
 <canvas aria-label="摄影胶卷"></canvas>
 <footer><button id="prev" aria-label="上一组">←</button><div><h1></h1><code id="meta"></code></div><button id="next" aria-label="下一组">→</button></footer>
 <button id="enter">进入影集　↗</button>
@@ -24,14 +25,15 @@ const rolls = albums.map(a => ({
 import {gsap} from 'gsap'
 const root=document.querySelector<HTMLElement>('#film')!
 const get=(s:string)=>root.querySelector<HTMLElement>(s)!
-const rolls:{word?:string,color?:string,slug:string,title:string,frames:string[]}[]=JSON.parse(root.dataset.rolls!).filter((a:any)=>a.frames.length)
+const rolls:{word?:string,color?:string,slug:string,title:string,frames:string[]}[]=JSON.parse(root.dataset.rolls!)
 const canvas=root.querySelector('canvas')!, ctx=canvas.getContext('2d')!
 const dialog=root.querySelector<HTMLDialogElement>('#archive')!
 const bio=root.querySelector<HTMLDialogElement>('#bio')!
 get('#about').onclick=()=>{if(!pointer)bio.showModal()}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-const state={pos:0,zoom:0}
-let origin=0, target=0, selected=0, detail=false, fit=false, w=0,h=0,hover=-99
+const start=Number(root.dataset.start)
+const state={pos:start,zoom:0}
+let origin=0, target=start, selected=0, detail=false, fit=false, w=0,h=0,hover=-99
 const cache=new Map<string,HTMLImageElement>()
 const wrap=(i:number,n:number)=>(i%n+n)%n
 function photo(src:string){
@@ -290,10 +292,10 @@ function key(e:KeyboardEvent){
 window.addEventListener('keydown',key)
 window.addEventListener('resize',resize)
 document.addEventListener('astro:before-swap',()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize);gsap.killTweensOf(state);cancelAnimationFrame(raf)},{once:true})
-root.style.backgroundColor=album(0).color||'var(--roll-paper)'
+root.style.backgroundColor=album(start).color||'var(--roll-paper)'
 resize()
-warm(1)
-warm(-1)
+warm(start+1)
+warm(start-1)
 </script>
 </body></html>
 <style>
