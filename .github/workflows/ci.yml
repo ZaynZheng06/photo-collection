@@ -1,36 +1,57 @@
-name: CI
-
+name: Portfolio CI
 on:
   pull_request:
     branches: [master]
-
+  push:
+    branches: [master]
+  workflow_dispatch:
 permissions:
   contents: read
-
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: portfolio-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      # 原图 album/ 不入库；CI 使用本地 sync 后提交的生成产物。
-      - name: Check generated album content
-        run: |
-          test -s src/data/albums.generated.json
-          test -d public/albums
-          test -d public/album-data
-      - run: npm run build
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: node scripts/check-release.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ github.sha }}
+          name: site
           path: dist/
-          if-no-files-found: error
           retention-days: 3
+          if-no-files-found: error
+  production:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      checks: read
+      contents: read
+    steps:
+      - name: Verify Cloudflare Pages and live homepage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..40}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --jq '.check_runs[] | select(.name == "Cloudflare Pages") | .conclusion' | head -1)
+            case "$result" in
+              success)
+                if curl -fsSL --max-time 15 "https://photo-collection-2l3.pages.dev/?v=$GITHUB_SHA" -o home.html && grep -qi 'film' home.html; then exit 0; fi ;;
+              failure|cancelled|timed_out) exit 1 ;;
+            esac
+            sleep 15
+          done
+          exit 1

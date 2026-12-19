@@ -1,0 +1,394 @@
+---
+import data from '../data/albums.generated.json'
+import '../styles/global.css'
+import config from '../../albums.config.json'
+const albums = Array.isArray(data) ? data : Object.values(data).find(Array.isArray)
+const rolls = albums.map(a => ({
+  ...config.film[a.slug as keyof typeof config.film], title:a.title, slug:a.slug, frames:a.photos.map(p=>p.src)
+}))
+---
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>HAN — Film Through Time</title></head>
+<body>
+<main id="film" data-rolls={JSON.stringify(rolls)}>
+<header><button id="about">HAN　关于</button><code id="counter"></code><button id="list">全部影集</button></header>
+<svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">{rolls[0]?.word || 'HAN'}</text></svg>
+<canvas aria-label="摄影胶卷"></canvas>
+<footer><button id="prev" aria-label="上一组">←</button><div><h1></h1><code id="meta"></code></div><button id="next" aria-label="下一组">→</button></footer>
+<button id="enter">进入影集　↗</button>
+<nav hidden><button id="back">← 返回</button><button id="fit">完整构图</button></nav>
+<dialog id="bio"><form method="dialog"><button>关闭 ×</button></form><strong>HAN</strong><p>{config.site.bio}</p></dialog><dialog id="archive"><form method="dialog"><button>关闭 ×</button></form></dialog>
+</main>
+<script>
+import {gsap} from 'gsap'
+const root=document.querySelector<HTMLElement>('#film')!
+const get=(s:string)=>root.querySelector<HTMLElement>(s)!
+const rolls:{word?:string,color?:string,slug:string,title:string,frames:string[]}[]=JSON.parse(root.dataset.rolls!).filter((a:any)=>a.frames.length)
+const canvas=root.querySelector('canvas')!, ctx=canvas.getContext('2d')!
+const dialog=root.querySelector<HTMLDialogElement>('#archive')!
+const bio=root.querySelector<HTMLDialogElement>('#bio')!
+get('#about').onclick=()=>{if(!pointer)bio.showModal()}
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const state={pos:0,zoom:0}
+let origin=0, target=0, selected=0, detail=false, fit=false, w=0,h=0,hover=-99
+const cache=new Map<string,HTMLImageElement>()
+const wrap=(i:number,n:number)=>(i%n+n)%n
+function photo(src:string){
+ let im=cache.get(src)
+ if(!im){
+  im=new Image()
+  im.decoding='async'
+  im.onload=()=>{if(!gsap.isTweening(state))schedule()}
+  im.src=src
+  cache.set(src,im)
+  if(cache.size>Math.max(18,slots()*4))cache.delete(cache.keys().next().value!)
+ }
+ return im
+}
+let raf=0
+function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})}
+const pad=(i:number)=>String(i).padStart(2,'0')
+function label(i:number){
+ const a=rolls[i]
+ if(a.word)return a.word
+ return a.slug.slice(0,10).replaceAll('-','.')
+}
+function album(i:number){return rolls[wrap(i,rolls.length)]}
+function width(){return w<700?w*.74:Math.min(w*.33,h*.65)}
+// 整卷以中央照片为轴，两端至少覆盖到视口边缘。
+function slots(){return 2*Math.max(2,Math.ceil((w/width()-1)/2))+1}
+const paper=getComputedStyle(root).getPropertyValue('--roll-paper').trim()
+const colors=rolls.map((a,i)=>gsap.utils.interpolate(a.color||paper,album(i+1).color||paper))
+const ink=getComputedStyle(root).color
+const captions=[get('#poster'),get('footer div'),get('#counter')]
+let shown='', opacity=''
+function warm(i:number){
+ const frames=album(i).frames
+ const radius=(slots()-1)/2
+ for(let k=-radius;k<=radius;k++)photo(frames[wrap(k,frames.length)])
+}
+// 在同一条曲线上移动片格。展开时同步消除曲率并把选中帧移到中心。
+function draw(){
+ const z=state.zoom, base=Math.round(state.pos), a=album(base), mobile=w<700
+ const lower=Math.floor(state.pos)
+ root.style.backgroundColor=colors[wrap(lower,rolls.length)](state.pos-lower)
+ // 透明度跟随实际位置，反向滚动时不排队播放旧标题。
+ const fade=String(Math.max(0,1-2*Math.abs(state.pos-base))**1.4)
+ if(opacity!==fade){
+  opacity=fade
+  for(const el of captions)el.style.opacity=fade
+ }
+ const key=base+'/'+(detail?selected:'roll')
+ if(shown!==key){
+ shown=key
+ get('#word').textContent=label(wrap(base,rolls.length))
+ get('h1').textContent=a.title.replace(/^\S+\s+/,'')
+ get('#counter').textContent='35 MM   /   '+pad(wrap(base,rolls.length)+1)
+ get('#meta').textContent=detail?pad(selected+1)+' / '+pad(a.frames.length):a.title.split(' ')[0]+'　 /　 '+a.frames.length+' FRAMES'
+ }
+ ctx.clearRect(0,0,w,h)
+ const pitch=width(), d=(mobile?Math.min(h*.32,pitch*.94):h*.345)
+ // 移动时以窄条采样，停止后恢复逐像素精度。
+ const step=z===0&&state.pos!==target?3:1
+ const mix=(x:number,y:number)=>x+(y-x)*z
+ if(z===1){
+  ctx.fillStyle=ink;ctx.fillRect(0,0,w,h)
+  const im=photo(a.frames[wrap(selected,a.frames.length)])
+  if(im.naturalWidth){
+   const ratio=(fit?Math.min:Math.max)(w/im.naturalWidth,h/im.naturalHeight)
+   const dw=im.naturalWidth*ratio, dh=im.naturalHeight*ratio
+   ctx.drawImage(im,(w-dw)/2,(h-dh)/2,dw,dh)
+  }
+  return
+ }
+ const count=slots()
+ for(let k=-count;k<=count;k++){
+
+  const left=w/2+(k-origin-.5)*mix(pitch,w)+(origin-(state.pos-base)*count)*pitch*(1-z)
+  const right=left+mix(pitch,w)
+  if(right<=0||left>=w)continue
+  // 按整卷格数分组，跨越中点时保持相邻影集的画面连续。
+  const offset=Math.floor((k+(count-1)/2)/count), reel=album(base+offset)
+  const src=reel.frames[wrap(k-offset*count,reel.frames.length)], im=photo(src)
+  const iw=im.naturalWidth,ih=im.naturalHeight
+  const bw=mix(pitch*.966,w),bh=mix(d,h)
+  const scale=(fit?Math.min:Math.max)(bw/iw,bh/ih)
+  const pw=iw*scale,ph=ih*scale
+  // 每列保持竖直，片边与齿孔跟随同一曲线，避免照片接缝。
+  const end=Math.min(w,Math.floor(right))
+  for(let x=Math.max(0,Math.floor(left));x<end;x+=step){
+   const span=Math.min(step,end-x)
+   const u=x/w, t=(x-left)/(right-left)
+   const wave=Math.sin((u-.42)*4.75)
+   const cy=mix(h*(mobile?.52:.524)-(mobile?.052:.088)*h*wave,h/2)
+   const height=mix(d*(1-.26*(2*u-1)**2),h)
+   const rail=mix(d*.16,0), top=cy-height/2
+   ctx.fillStyle=ink
+   ctx.fillRect(x,top-rail,span,height+2*rail)
+   if((t*11)%1<.56){
+    for(const y of [top-rail*.68,top+height+rail*.32])ctx.clearRect(x,y,span,rail*.36)
+   }
+   if(!iw||Math.abs(t-.5)*(right-left)>bw/2)continue
+   const sx=iw/2+(t-.5)*(right-left)/scale
+   if(sx<0||sx>=iw)continue
+   const sh=Math.min(ih,bh/scale), dh=height*Math.min(1,ph/bh)
+   ctx.globalAlpha=hover!==-99&&hover!==k&&!detail?.72:1
+   ctx.drawImage(im,sx,(ih-sh)/2,span/scale,sh,x,cy-dh/2,span,dh)
+   ctx.globalAlpha=1
+  }
+  if(z<.1){
+   const x=left+pitch*.08,u=x/w
+   ctx.fillStyle='#f6ba60'
+   ctx.font='bold 10px monospace'
+   ctx.fillText(pad(wrap(k-offset*count,reel.frames.length)+1)+' A',x,h*((mobile?.52:.524)-(mobile?.052:.088)*Math.sin((u-.42)*4.75))+d*(1-.26*(2*u-1)**2)/2+11)
+  }
+ }
+}
+function resize(){
+ w=canvas.width=root.clientWidth
+ h=canvas.height=root.clientHeight
+ draw()
+}
+function move(delta:number){
+ if(pointer)return
+ if(detail){
+  if(state.zoom===1){selected=wrap(selected+delta,album(target).frames.length);draw()}
+  return
+ }
+ if(state.zoom)return
+ const next=target+delta
+ if(Math.abs(next-state.pos)>2)return
+ settle(next,delta,false)
+}
+function settle(next:number,delta:number,dragged:boolean){
+ target=next
+ hover=-99
+ warm(target)
+ const duration=dragged?.18+.48*Math.min(1,Math.abs(target-state.pos)):.72
+ gsap.to(state,{pos:target,duration:reduced.matches?0:duration,ease:dragged?'power1.out':'power1.inOut',overwrite:true,onUpdate:draw,onComplete(){warm(target+delta)}})
+}
+function openFrame(k:number){
+ if(pointer||state.zoom||detail||gsap.isTweening(state)||k===-99)return
+ gsap.killTweensOf(state)
+ state.pos=target=Math.round(state.pos)
+ origin=selected=k
+ detail=true
+ root.classList.add('detail')
+ get('nav').hidden=false
+ get('#back').focus()
+ gsap.to(state,{zoom:1,duration:reduced.matches?0:1.05,ease:'power3.inOut',onUpdate:draw,onComplete(){selected=wrap(k,album(target).frames.length);draw()}})
+}
+function back(){
+ if(!detail)return
+
+ selected=origin
+ detail=fit=false
+ hover=-99
+ get('#fit').textContent='完整构图'
+ root.classList.remove('detail')
+ get('nav').hidden=true
+ get('#enter').focus()
+ gsap.to(state,{zoom:0,duration:reduced.matches?0:.85,overwrite:true,ease:'power3.inOut',onUpdate:draw})
+}
+get('#back').onclick=back
+get('#fit').onclick=()=>{fit=!fit;get('#fit').textContent=fit?'铺满屏幕':'完整构图';draw()}
+get('#enter').onclick=()=>openFrame(0)
+get('#prev').onclick=()=>move(-1)
+get('#next').onclick=()=>move(1)
+get('#list').onclick=()=>{if(!pointer)dialog.showModal()}
+rolls.forEach((a,i)=>{
+ const b=document.createElement('button')
+ b.textContent=pad(i+1)+'　'+a.title
+ b.onclick=()=>{
+  dialog.close()
+  gsap.killTweensOf(state)
+  warm(i)
+  const previous=root.style.backgroundColor
+  state.pos=target=i
+  hover=-99
+  draw()
+  if(!reduced.matches)root.animate([{backgroundColor:previous},{backgroundColor:root.style.backgroundColor}],{duration:400})
+  for(const el of [...captions,canvas]){
+   el.getAnimations().forEach(anim=>anim.cancel())
+   if(!reduced.matches)el.animate([{opacity:0},{opacity:1}],{duration:400,easing:'ease-out'})
+  }
+ }
+ dialog.append(b)
+})
+let last=-Infinity
+root.onwheel=e=>{
+ if(dialog.open||bio.open)return
+ e.preventDefault()
+ if(Math.abs(e.deltaY)>4&&e.timeStamp-last>480){last=e.timeStamp;move(Math.sign(e.deltaY))}
+}
+function hit(x:number,y:number){
+ const pitch=width(), k=Math.round((x-w/2)/pitch),u=x/w
+ const d=w<700?Math.min(h*.32,pitch*.94):h*.345
+ const cy=h*((w<700?.52:.524)-(w<700?.052:.088)*Math.sin((u-.42)*4.75))
+ return Math.abs(x-w/2-k*pitch)<pitch*.483&&Math.abs(y-cy)<d*.5*(1-.26*(2*u-1)**2)?k:-99
+}
+let pointer:{id:number,x:number,y:number,start:number,axis:''|'x'|'y'}|undefined
+canvas.onpointerdown=e=>{
+ if(pointer||!e.isPrimary||e.button!==0||state.zoom!==(detail?1:0))return
+ canvas.setPointerCapture(e.pointerId)
+ pointer={id:e.pointerId,x:e.clientX,y:e.clientY,start:state.pos,axis:''}
+}
+function track(e:PointerEvent){
+ const p=pointer
+ if(!p||p.id!==e.pointerId||detail)return
+ const dx=p.x-e.clientX,dy=p.y-e.clientY
+ if(!p.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=5){
+  p.axis=Math.abs(dx)>Math.abs(dy)?'x':'y'
+  if(p.axis==='x'){
+   // 允许接住尚未停稳的胶卷，从当前画面继续拖动。
+   gsap.killTweensOf(state,'pos')
+   p.start=state.pos
+   hover=-99
+   canvas.style.cursor='grabbing'
+  }
+ }
+ if(p.axis==='x'&&!reduced.matches){
+  state.pos=p.start+dx/(width()*slots())
+  schedule()
+ }
+}
+function finish(e:PointerEvent){
+ const p=pointer
+ if(!p||p.id!==e.pointerId)return
+ const canceled=e.type!=='pointerup'
+ if(!canceled)track(e)
+ pointer=undefined
+ canvas.style.cursor=''
+ const dx=p.x-e.clientX,dy=p.y-e.clientY
+ if(p.axis==='x'){
+  const dir=!canceled&&Math.abs(dx)>=Math.min(60,w*.1)?Math.sign(dx):0
+  const home=Math.round(p.start)
+  settle(home+dir,dir,true)
+  return
+ }
+ if(canceled)return
+ if(Math.max(Math.abs(dx),Math.abs(dy))>30)move(Math.sign(Math.abs(dx)>Math.abs(dy)?dx:dy))
+ else if(detail)move(e.clientX<w/2?-1:1)
+ else if(!p.axis)openFrame(hit(e.clientX,e.clientY))
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish
+canvas.onpointermove=e=>{
+ if(pointer){track(e);return}
+ if(!detail&&e.pointerType==='mouse'&&state.pos===target){
+  const k=hit(e.clientX,e.clientY)
+  if(k!==hover){hover=k;schedule()}
+ }
+}
+canvas.onpointerleave=()=>{hover=-99;schedule()}
+function key(e:KeyboardEvent){
+ if(pointer||dialog.open||bio.open)return
+ if(e.key==='Escape')back()
+ if(e.key==='ArrowRight'||e.key==='ArrowDown')move(1)
+ if(e.key==='ArrowLeft'||e.key==='ArrowUp')move(-1)
+}
+window.addEventListener('keydown',key)
+window.addEventListener('resize',resize)
+document.addEventListener('astro:before-swap',()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize);gsap.killTweensOf(state);cancelAnimationFrame(raf)},{once:true})
+root.style.backgroundColor=album(0).color||'var(--roll-paper)'
+resize()
+warm(1)
+warm(-1)
+</script>
+</body></html>
+<style>
+#film{position:fixed;inset:0;color:var(--roll-ink);font-family:Arial,sans-serif;isolation:isolate}
+header,footer,nav{position:absolute;left:3%;right:3%;display:flex;align-items:center;justify-content:space-between;z-index:2}
+header,nav{top:3%}strong{font-size:clamp(24px,3vw,48px);font-weight:900}
+#poster{position:absolute;top:11%;width:100%;height:32%;fill:currentColor;stroke:currentColor;stroke-width:16px;font:900 350px 'Arial Black',Impact,sans-serif}
+canvas{position:absolute;inset:0;touch-action:none;cursor:pointer}
+footer{bottom:4%;text-align:center}
+h1{font:bold clamp(22px,3.2vw,52px)/1.45 Arial,sans-serif}
+code{font:600 clamp(11px,1.2vw,18px) monospace;white-space:pre}
+button{cursor:pointer;font-weight:bold;min-height:44px;min-width:44px}
+button:focus-visible{outline:3px solid currentColor}
+footer button{font-size:28px}
+#enter{z-index:3;position:absolute;right:9%;bottom:8%;border-bottom:2px solid;font-size:22px}
+nav[hidden],.detail header,.detail #enter,.detail h1{display:none}
+.detail nav,.detail footer{color:white;text-shadow:0 1px 5px black}
+.detail footer{bottom:2%}
+dialog{max-height:85dvh;overflow:auto;margin:auto;background:var(--roll-paper);color:var(--roll-ink);padding:2rem;width:min(540px,90vw)}
+dialog button{display:block;width:100%;text-align:left;border-bottom:1px solid;padding:.5rem}
+dialog::backdrop{background:#000a}
+@media(max-width:960px){#poster{top:16%;height:20%}footer{bottom:12%}#enter{bottom:4%;right:50%;transform:translateX(50%);font-size:17px}h1{font-size:21px}}
+@media(prefers-reduced-motion:reduce){#film{transition:none}}
+</style>
+<style is:global>
+  [data-film-control] { cursor: pointer }
+  [data-film-control] .film-glyph {
+    display: inline-block;
+    position: relative;
+    overflow: hidden;
+    vertical-align: bottom;
+    pointer-events: none;
+  }
+  .film-glyph > span { display: block }
+  .film-glyph > span + span { position: absolute; inset: 100% 0 auto }
+  .film-arrow-mark { display: inline-block; pointer-events: none }
+  [data-film-control]:active { opacity: .65 }
+  @media (prefers-reduced-motion: no-preference) {
+    .film-arrow-mark { transition: transform .17s ease-out, filter .18s }
+    [data-film-control]:is(:hover,:focus-visible) .film-arrow-mark {
+      transform: translateY(-3px) scale(1.22);
+      filter: drop-shadow(.75px 0 currentColor) drop-shadow(0 .75px currentColor);
+    }
+    [data-film-control]:active .film-arrow-mark { transform: scale(.96) }
+    /* 两行同字一起上移一格，动画结束后原位复用。 */
+    @keyframes film-letter-step {
+      from { transform: translateY(0) }
+      to { transform: translateY(-100%) }
+    }
+    [data-film-control]:is(:hover,:focus-visible,:active) .film-glyph > span {
+      animation: film-letter-step .38s cubic-bezier(.22,.7,.25,1) var(--step) both;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-film-control]:is(:hover,:focus-visible) { opacity: .72 }
+  }
+</style>
+<script>
+  const controls = document.querySelectorAll<HTMLElement>('button, a, [role="button"]')
+  for (const control of controls) {
+    const arrow = ['prev','next'].includes(control.id)
+    const label = control.textContent?.trim() || ''
+    if (!arrow && !/关于|进入影集|全部影集/.test(label)) continue
+    if (control.hasAttribute('data-film-control')) continue
+    control.dataset.filmControl = arrow ? 'arrow' : 'text'
+    if (arrow) {
+      const mark = document.createElement('span')
+      mark.className = 'film-arrow-mark'
+      mark.append(...Array.from(control.childNodes))
+      control.append(mark)
+      continue
+    }
+    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+    const nodes: Text[] = []
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+    let order = 0
+    for (const node of nodes) {
+      if (!/[\u4e00-\u9fff]/.test(node.data)) continue
+      const fragment = document.createDocumentFragment()
+      for (const char of node.data) {
+        if (!/[\u4e00-\u9fff]/.test(char)) {
+          fragment.append(char)
+          continue
+        }
+        const slot = document.createElement('span')
+        slot.className = 'film-glyph'
+        slot.style.setProperty('--step', order++ * 40 + 'ms')
+        const face = document.createElement('span')
+        face.textContent = char
+        const copy = face.cloneNode(true) as HTMLElement
+        copy.setAttribute('aria-hidden','true')
+        slot.append(face,copy)
+        fragment.append(slot)
+      }
+      node.replaceWith(fragment)
+    }
+  }
+</script>

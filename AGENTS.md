@@ -107,3 +107,6 @@ npm run sync     # 扫描 album/ → 生成多尺寸 webp/avif + albums.generate
 - **部署/运维**：优先使用已连接的 Cloudflare Pages 或现有 Git 集成；限定提交/推送范围，不安装全局依赖或泄露凭据。
 - **文档交付**：报告生产 URL、部署版本、验证结果和未验证项；本轮不调用 Figma MCP、Playwright 或 Vercel，设计已确认且部署目标为 Cloudflare。
 - **凭据与安全边界**：不读取或输出密钥，不修改 `album/` 原图，不覆盖 CI 工作区改动、`address.txt` 或 `方案.docx`。
+
+## 胶卷首页发布
+沿用已确认的胶卷 PRD。通过 Git 隔离合并、pnpm 构建和 GitHub Actions 检查静态页面与影集数据，复用 Cloudflare Pages Git 集成发布 master，通过 GitHub 检查和线上请求验收。README 记录回退方式。原图只读，无需新增密钥或设计工具。

@@ -66,3 +66,12 @@ GitHub Actions 和 Cloudflare Pages 使用 `master` 作为生产分支：
 `album/` 原图不进入 GitHub。新增或修改照片时，先在本地运行 `npm run sync`，再提交生成的 `public/albums/`、`public/album-data/` 和 `src/data/albums.generated.json`；CI 不会重新生成这些内容。
 
 Cloudflare Pages 的 Git 集成已经绑定本仓库和 `master`；可在 Cloudflare Pages 控制台查看构建日志和生产部署状态。
+
+
+## Film Through Time
+
+Run `pnpm dev` and open `/film` to preview the filmstrip and album transitions. See [PRD](docs/PRD-film-v3.md).
+
+## 胶卷首页与自动发布
+首页和 /film/ 共用胶卷体验。使用 Node 24 和 pnpm 10.34.5，依次运行 pnpm install --frozen-lockfile、pnpm run build、node scripts/check-release.mjs。新增照片先在本地执行 pnpm run sync，提交生成数据和图片。
+针对 master 的 PR、master 推送和手动运行均构建并检查产物，保留 3 天。请先检查 PR 再合并。Cloudflare Pages 独立监听 master，推送后 Actions 等待 Pages 检查并请求生产首页。直接推送不会被 CI 拦截。回退可在 Pages 恢复上一成功部署，再通过 git revert -m 1 撤销对应合并提交并推送。

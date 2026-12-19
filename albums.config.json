@@ -53,5 +53,67 @@
     "2026-07-11": {
       "description": "南沙客运港的夏日午后，船与浪、人与海，记录港口的呼吸。"
     }
+  },
+  "film": {
+    "2022-07-14": {
+      "word": "GUILIN",
+      "color": "#eee9dc"
+    },
+    "2023-07-11": {
+      "word": "SEA",
+      "color": "#86c6d9"
+    },
+    "2024-03-02": {
+      "word": "CHAOZHOU",
+      "color": "#ef8347"
+    },
+    "2025-01-27": {
+      "word": "ON THE ROAD",
+      "color": "#f3ba44"
+    },
+    "2025-07-05": {
+      "word": "NANJING",
+      "color": "#ff541e"
+    },
+    "2025-11-23": {
+      "word": "FULL SPEED",
+      "color": "#f43720"
+    },
+    "2026-01-01": {
+      "word": "MIDNIGHT",
+      "color": "#baa6ec"
+    },
+    "2026-01-13": {
+      "word": "CITYWALK",
+      "color": "#a2bc99"
+    },
+    "2026-02-01": {
+      "word": "GDUT",
+      "color": "#dbcf82"
+    },
+    "2026-02-12": {
+      "word": "BEIJING",
+      "color": "#acc7dc"
+    },
+    "2026-03-05": {
+      "word": "CHAOSHAN",
+      "color": "#ff754d"
+    },
+    "2026-05-04": {
+      "word": "SHANTOU",
+      "color": "#e3d7bf"
+    },
+    "2026-05-18": {
+      "word": "CAMPUS",
+      "color": "#b9cb80"
+    },
+    "2026-05-24": {
+      "word": "CHANGZHOU",
+      "color": "#f1aa67"
+    },
+    "2026-07-11": {
+      "word": "NANSHA",
+      "color": "#7ac1cb"
+    }
   }
 }
