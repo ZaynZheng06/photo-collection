@@ -13,7 +13,7 @@ const rolls = albums.map(a => ({
 <body>
 <main id="film" data-rolls={JSON.stringify(rolls)}>
 <header><button id="about">HAN　关于</button><code id="counter"></code><button id="list">全部影集</button></header>
-<svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">HAN</text></svg>
+<svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">{rolls[0]?.word || 'HAN'}</text></svg>
 <canvas aria-label="摄影胶卷"></canvas>
 <footer><button id="prev" aria-label="上一组">←</button><div><h1></h1><code id="meta"></code></div><button id="next" aria-label="下一组">→</button></footer>
 <button id="enter">进入影集　↗</button>
@@ -51,7 +51,6 @@ function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})}
 const pad=(i:number)=>String(i).padStart(2,'0')
 function label(i:number){
  const a=rolls[i]
- if(!i)return 'HAN'
  if(a.word)return a.word
  return a.slug.slice(0,10).replaceAll('-','.')
 }
@@ -309,7 +308,7 @@ code{font:600 clamp(11px,1.2vw,18px) monospace;white-space:pre}
 button{cursor:pointer;font-weight:bold;min-height:44px;min-width:44px}
 button:focus-visible{outline:3px solid currentColor}
 footer button{font-size:28px}
-#enter{position:absolute;right:9%;bottom:8%;border-bottom:2px solid;font-size:22px}
+#enter{z-index:3;position:absolute;right:9%;bottom:8%;border-bottom:2px solid;font-size:22px}
 nav[hidden],.detail header,.detail #enter,.detail h1{display:none}
 .detail nav,.detail footer{color:white;text-shadow:0 1px 5px black}
 .detail footer{bottom:2%}
@@ -319,3 +318,77 @@ dialog::backdrop{background:#000a}
 @media(max-width:960px){#poster{top:16%;height:20%}footer{bottom:12%}#enter{bottom:4%;right:50%;transform:translateX(50%);font-size:17px}h1{font-size:21px}}
 @media(prefers-reduced-motion:reduce){#film{transition:none}}
 </style>
+<style is:global>
+  [data-film-control] { cursor: pointer }
+  [data-film-control] .film-glyph {
+    display: inline-block;
+    position: relative;
+    overflow: hidden;
+    vertical-align: bottom;
+    pointer-events: none;
+  }
+  .film-glyph > span { display: block }
+  .film-glyph > span + span { position: absolute; inset: 100% 0 auto }
+  .film-arrow-mark { display: inline-block; pointer-events: none }
+  [data-film-control]:active { opacity: .65 }
+  @media (prefers-reduced-motion: no-preference) {
+    .film-arrow-mark { transition: transform .17s ease-out, filter .18s }
+    [data-film-control]:is(:hover,:focus-visible) .film-arrow-mark {
+      transform: translateY(-3px) scale(1.22);
+      filter: drop-shadow(.75px 0 currentColor) drop-shadow(0 .75px currentColor);
+    }
+    [data-film-control]:active .film-arrow-mark { transform: scale(.96) }
+    /* 两行同字一起上移一格，动画结束后原位复用。 */
+    @keyframes film-letter-step {
+      from { transform: translateY(0) }
+      to { transform: translateY(-100%) }
+    }
+    [data-film-control]:is(:hover,:focus-visible,:active) .film-glyph > span {
+      animation: film-letter-step .38s cubic-bezier(.22,.7,.25,1) var(--step) both;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-film-control]:is(:hover,:focus-visible) { opacity: .72 }
+  }
+</style>
+<script>
+  const controls = document.querySelectorAll<HTMLElement>('button, a, [role="button"]')
+  for (const control of controls) {
+    const arrow = ['prev','next'].includes(control.id)
+    const label = control.textContent?.trim() || ''
+    if (!arrow && !/关于|进入影集|全部影集/.test(label)) continue
+    if (control.hasAttribute('data-film-control')) continue
+    control.dataset.filmControl = arrow ? 'arrow' : 'text'
+    if (arrow) {
+      const mark = document.createElement('span')
+      mark.className = 'film-arrow-mark'
+      mark.append(...Array.from(control.childNodes))
+      control.append(mark)
+      continue
+    }
+    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+    const nodes: Text[] = []
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+    let order = 0
+    for (const node of nodes) {
+      if (!/[\u4e00-\u9fff]/.test(node.data)) continue
+      const fragment = document.createDocumentFragment()
+      for (const char of node.data) {
+        if (!/[\u4e00-\u9fff]/.test(char)) {
+          fragment.append(char)
+          continue
+        }
+        const slot = document.createElement('span')
+        slot.className = 'film-glyph'
+        slot.style.setProperty('--step', order++ * 40 + 'ms')
+        const face = document.createElement('span')
+        face.textContent = char
+        const copy = face.cloneNode(true) as HTMLElement
+        copy.setAttribute('aria-hidden','true')
+        slot.append(face,copy)
+        fragment.append(slot)
+      }
+      node.replaceWith(fragment)
+    }
+  }
+</script>
