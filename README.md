@@ -1,5 +1,9 @@
 # HAN — 个人摄影作品集
 
+**简体中文** · [English](./README.en.md)
+
+**[直接访问 HAN 摄影作品集](https://photo-collection-2l3.pages.dev/)** · https://photo-collection-2l3.pages.dev/
+
 > 用镜头记录时间与地点。视觉方向：「胶片暗房」。
 > 重构进行中（方案与验收标准见 docs/PRD-v2.0-visual-redesign.md，协作规范见 AGENTS.md）。
 
