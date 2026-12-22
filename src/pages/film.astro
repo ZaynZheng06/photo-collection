@@ -1,4 +1,6 @@
 ---
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import data from '../data/albums.generated.json'
 import '../styles/global.css'
 import config from '../../albums.config.json'
@@ -6,6 +8,10 @@ const albums = Array.isArray(data) ? data : Object.values(data).find(Array.isArr
 const rolls = albums.filter(a => a.photos.length).map(a => ({
   ...config.film[a.slug as keyof typeof config.film], title:a.title, slug:a.slug, frames:a.photos.map(p=>p.src)
 }))
+// 微型图随 HTML 到达，弱网时无需等待另一次图片请求。
+const previews = Object.fromEntries(albums.flatMap(a => a.photos.map(p => [
+  p.src, readFileSync(join(process.cwd(), 'public', p.blur)).toString('base64')
+])))
 const start = Math.max(0, rolls.findIndex(a => a.slug === config.site.defaultAlbum))
 ---
 <!doctype html>
@@ -15,7 +21,8 @@ const start = Math.max(0, rolls.findIndex(a => a.slug === config.site.defaultAlb
 <main id="film" data-start={start} style={{backgroundColor: rolls[start]?.color}} data-rolls={JSON.stringify(rolls)}>
 <header><button id="about">HAN　关于</button><code id="counter"></code><button id="list">全部影集</button></header>
 <svg id="poster" viewBox="0 0 1400 300" preserveAspectRatio="none" aria-hidden="true"><text id="word" x="700" y="273" text-anchor="middle" textLength="1370" lengthAdjust="spacingAndGlyphs">{rolls[start]?.word || 'HAN'}</text></svg>
-<canvas aria-label="摄影胶卷"></canvas>
+<button id="retry" hidden>重试加载照片</button>
+<canvas data-previews={JSON.stringify(previews)} aria-label="摄影胶卷"></canvas>
 <footer><button id="prev" aria-label="上一组">←</button><div><h1></h1><code id="meta"></code></div><button id="next" aria-label="下一组">→</button></footer>
 <button id="enter">进入影集　↗</button>
 <nav hidden><button id="back">← 返回</button><button id="fit">完整构图</button></nav>
@@ -34,19 +41,47 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const start=Number(root.dataset.start)
 const state={pos:start,zoom:0}
 let origin=0, target=start, selected=0, detail=false, fit=false, w=0,h=0,hover=-99
-const cache=new Map<string,HTMLImageElement>()
+const previews:Record<string,string>=JSON.parse(canvas.dataset.previews!)
+const retry=get('#retry')
+const cache=new Map<string,{image:HTMLImageElement,preview:HTMLImageElement,failed:boolean,timer:number}>()
+const failures=new Set<string>()
+retry.onclick=()=>{
+ // 同一屏请求可能先后失败，一次重试覆盖仍在等待的图片。
+ for(const [src,item] of cache)if(item.failed||!item.image.complete)discard(src)
+ draw()
+}
+function discard(src:string){
+ const item=cache.get(src)
+ if(!item)return
+ clearTimeout(item.timer)
+ item.image.onload=item.image.onerror=item.preview.onload=null
+ cache.delete(src)
+}
 const wrap=(i:number,n:number)=>(i%n+n)%n
-function photo(src:string){
- let im=cache.get(src)
- if(!im){
-  im=new Image()
-  im.decoding='async'
-  im.onload=()=>{if(!gsap.isTweening(state))schedule()}
-  im.src=src
-  cache.set(src,im)
-  if(cache.size>Math.max(18,slots()*4))cache.delete(cache.keys().next().value!)
+function photo(src:string,visible=true){
+ let item=cache.get(src)
+ if(!item){
+  const image=new Image(),preview=new Image()
+  const entry={image,preview,failed:false,timer:0}
+  cache.set(src,entry)
+  item=entry
+  preview.onload=schedule
+  preview.src='data:image/webp;base64,'+previews[src]
+  image.decoding='async'
+  const finish=(failed:boolean)=>{
+   clearTimeout(entry.timer)
+   entry.failed=failed
+   schedule()
+  }
+  // 超时后仍接受迟到的成功响应，用户也可手动重试。
+  entry.timer=window.setTimeout(()=>finish(true),12000)
+  image.onload=()=>finish(false)
+  image.onerror=()=>finish(true)
+  image.src=src
+  if(cache.size>Math.max(18,slots()*4))discard(cache.keys().next().value!)
  }
- return im
+ if(visible&&item.failed)failures.add(src)
+ return item.image.complete&&item.image.naturalWidth?item.image:item.preview
 }
 let raf=0
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})}
@@ -68,10 +103,15 @@ let shown='', opacity=''
 function warm(i:number){
  const frames=album(i).frames
  const radius=(slots()-1)/2
- for(let k=-radius;k<=radius;k++)photo(frames[wrap(k,frames.length)])
+ for(let k=-radius;k<=radius;k++)photo(frames[wrap(k,frames.length)],false)
 }
 // 在同一条曲线上移动片格。展开时同步消除曲率并把选中帧移到中心。
 function draw(){
+ failures.clear()
+ paint()
+ retry.hidden=!failures.size
+}
+function paint(){
  const z=state.zoom, base=Math.round(state.pos), a=album(base), mobile=w<700
  const lower=Math.floor(state.pos)
  root.style.backgroundColor=colors[wrap(lower,rolls.length)](state.pos-lower)
@@ -195,7 +235,13 @@ function back(){
 }
 get('#back').onclick=back
 get('#fit').onclick=()=>{fit=!fit;get('#fit').textContent=fit?'铺满屏幕':'完整构图';draw()}
-get('#enter').onclick=()=>openFrame(0)
+get('#enter').onclick=()=>{
+ // 按钮指向目标卷，先结束位移动画，避免旧补间覆盖详情转场。
+ if(pointer||detail||state.zoom)return
+ gsap.killTweensOf(state,'pos')
+ state.pos=target
+ openFrame(0)
+}
 get('#prev').onclick=()=>move(-1)
 get('#next').onclick=()=>move(1)
 get('#list').onclick=()=>{if(!pointer)dialog.showModal()}
@@ -291,7 +337,7 @@ function key(e:KeyboardEvent){
 }
 window.addEventListener('keydown',key)
 window.addEventListener('resize',resize)
-document.addEventListener('astro:before-swap',()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize);gsap.killTweensOf(state);cancelAnimationFrame(raf)},{once:true})
+document.addEventListener('astro:before-swap',()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize);gsap.killTweensOf(state);cancelAnimationFrame(raf);for(const src of cache.keys())discard(src)},{once:true})
 root.style.backgroundColor=album(start).color||'var(--roll-paper)'
 resize()
 warm(start+1)
@@ -303,6 +349,7 @@ warm(start-1)
 header,footer,nav{position:absolute;left:3%;right:3%;display:flex;align-items:center;justify-content:space-between;z-index:2}
 header,nav{top:3%}strong{font-size:clamp(24px,3vw,48px);font-weight:900}
 #poster{position:absolute;top:11%;width:100%;height:32%;fill:currentColor;stroke:currentColor;stroke-width:16px;font:900 350px 'Arial Black',Impact,sans-serif}
+#retry{position:absolute;z-index:4;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--roll-paper);color:var(--roll-ink);padding:.75em 1em}
 canvas{position:absolute;inset:0;touch-action:none;cursor:pointer}
 footer{bottom:4%;text-align:center}
 h1{font:bold clamp(22px,3.2vw,52px)/1.45 Arial,sans-serif}

@@ -110,3 +110,6 @@ npm run sync     # 扫描 album/ → 生成多尺寸 webp/avif + albums.generate
 
 ## 胶卷首页发布
 沿用已确认的胶卷 PRD。通过 Git 隔离合并、pnpm 构建和 GitHub Actions 检查静态页面与影集数据，复用 Cloudflare Pages Git 集成发布 master，通过 GitHub 检查和线上请求验收。README 记录回退方式。原图只读，无需新增密钥或设计工具。
+
+## 时间胶卷加载与进入修复
+需求与规划沿用已确认的 v3 PRD、线上复现记录和现有视觉。实现用 Astro 在构建时内嵌已有微型预览，立即结束换卷并进入目标影集。验收用 pnpm build、发布检查、Playwright 模拟双端慢网和快速操作，按 impeccable 检查异常状态。交付 README。本地验证后用 Git 推送 codex/film-release 并核对远端提交，不合并、不主动部署、不读凭据、不改原图或生成索引。

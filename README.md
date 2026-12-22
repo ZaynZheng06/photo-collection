@@ -79,3 +79,11 @@ Run `pnpm dev` and open `/film` to preview the filmstrip and album transitions. 
 ## 胶卷首页与自动发布
 首页和 /film/ 共用胶卷体验。使用 Node 24 和 pnpm 10.34.5，依次运行 pnpm install --frozen-lockfile、pnpm run build、node scripts/check-release.mjs。新增照片先在本地执行 pnpm run sync，提交生成数据和图片。
 针对 master 的 PR、master 推送和手动运行均构建并检查产物，保留 3 天。请先检查 PR 再合并。Cloudflare Pages 独立监听 master，推送后 Actions 等待 Pages 检查并请求生产首页。直接推送不会被 CI 拦截。回退可在 Pages 恢复上一成功部署，再通过 git revert -m 1 撤销对应合并提交并推送。
+
+## 时间胶卷加载与交互验收
+
+在包含完整生成资源的工作区执行 `pnpm build`、`node scripts/check-release.mjs` 和 `pnpm preview`。构建会读取索引中的 WebP 微型图，原图无需放入发布工作区。
+
+- 在浏览器延迟或阻断 /albums/ 请求。胶卷和详情应先显示对应的模糊预览。加载失败或等待 12 秒后，可恢复网络并点击「重试加载照片」。
+- 从 FULL SPEED 切换到下一组，动画途中立即点击「进入影集」。应直接进入目标影集，返回时仍停在该组。
+- 在触摸屏和减少动态模式下重复上述步骤，并检查完整构图、翻页和返回。
