@@ -235,13 +235,29 @@ function back(){
 }
 get('#back').onclick=back
 get('#fit').onclick=()=>{fit=!fit;get('#fit').textContent=fit?'铺满屏幕':'完整构图';draw()}
-get('#enter').onclick=()=>{
+function enterAlbum(){
  // 按钮指向目标卷，先结束位移动画，避免旧补间覆盖详情转场。
  if(pointer||detail||state.zoom)return
  gsap.killTweensOf(state,'pos')
  state.pos=target
  openFrame(0)
 }
+// 快速滑动后浏览器可能只派发触摸抬起，省略合成 click。
+// 仅处理在按钮内开始并结束的轻触，后续 click 由 detail 状态去重。
+const enter=get('#enter')
+let touchStart:PointerEvent|undefined
+enter.onpointerdown=e=>{
+ if(e.pointerType==='touch'&&e.isPrimary)touchStart=e
+}
+enter.onpointercancel=()=>{touchStart=undefined}
+enter.onpointerup=e=>{
+ const start=touchStart
+ if(!start||start.pointerId!==e.pointerId)return
+ touchStart=undefined
+ if(Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>10)return
+ if(enter.contains(document.elementFromPoint(e.clientX,e.clientY)))enterAlbum()
+}
+enter.onclick=enterAlbum
 get('#prev').onclick=()=>move(-1)
 get('#next').onclick=()=>move(1)
 get('#list').onclick=()=>{if(!pointer)dialog.showModal()}
@@ -339,9 +355,8 @@ window.addEventListener('keydown',key)
 window.addEventListener('resize',resize)
 document.addEventListener('astro:before-swap',()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize);gsap.killTweensOf(state);cancelAnimationFrame(raf);for(const src of cache.keys())discard(src)},{once:true})
 root.style.backgroundColor=album(start).color||'var(--roll-paper)'
+// 首屏只请求可见帧，首次换卷时由 settle 按方向预热目标卷和下一卷。
 resize()
-warm(start+1)
-warm(start-1)
 </script>
 </body></html>
 <style>

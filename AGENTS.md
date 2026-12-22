@@ -113,3 +113,6 @@ npm run sync     # 扫描 album/ → 生成多尺寸 webp/avif + albums.generate
 
 ## 时间胶卷加载与进入修复
 需求与规划沿用已确认的 v3 PRD、线上复现记录和现有视觉。实现用 Astro 在构建时内嵌已有微型预览，立即结束换卷并进入目标影集。验收用 pnpm build、发布检查、Playwright 模拟双端慢网和快速操作，按 impeccable 检查异常状态。交付 README。本地验证后用 Git 推送 codex/film-release 并核对远端提交，不合并、不主动部署、不读凭据、不改原图或生成索引。
+
+## 首屏图片请求优化
+使用 Playwright 对照首次打开时的图片请求数与文件字节数，沿用既有构图和预览。调整 film.astro 的预热时机，验证触摸、旋转、返回和快速进入。用 pnpm build 和发布检查验证，README 记录策略。Git 仅推送功能分支，不合并、不部署、不接触密钥或原图。
